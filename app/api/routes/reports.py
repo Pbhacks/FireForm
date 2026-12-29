@@ -137,7 +137,18 @@ def get_report_by_id(report_id: UUID, db: Session = Depends(get_db)):
                 status_code=500,
                 error_code="PDF_NOT_FOUND",
             )
-        filename = Path(report.pdf_path).name
+        try:
+            _, _, _, filename = ReportingService().validate_and_compute_bounds(
+                GenerateReportRequest(
+                    period_type=report.period_type,
+                    year=report.year,
+                    month=report.month,
+                    quarter=report.quarter,
+                    format=report.output_format,
+                )
+            )
+        except AppError:
+            filename = Path(report.pdf_path).name
         return FileResponse(
             path=report.pdf_path,
             media_type="application/pdf",

@@ -3,6 +3,8 @@ from __future__ import annotations
 import calendar
 import html
 import logging
+import os
+import tempfile
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -230,7 +232,8 @@ class ReportingService:
         # 3. Generate PDF if format requires it
         pdf_path_str: str | None = None
         if report.output_format in (OutputFormat.pdf, OutputFormat.both):
-            pdf_path = Path(REPORTS_DIR) / pdf_filename
+            stem = Path(pdf_filename).stem
+            pdf_path = Path(REPORTS_DIR) / f"{stem}_{report.report_id.hex[:8]}.pdf"
             self._generate_pdf(pdf_path, periodic_report)
             pdf_path_str = str(pdf_path)
 
@@ -247,11 +250,14 @@ class ReportingService:
         return periodic_report
 
     def _generate_pdf(self, output_path: Path, report: PeriodicReport) -> None:
-        """Render a clean ReportLab PDF document for the periodic report."""
+        """Render a clean ReportLab PDF document for the periodic report atomically."""
         output_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=str(output_path.parent), suffix=".pdf")
+        os.close(fd)
+        tmp_path = Path(tmp_name)
 
         doc = SimpleDocTemplate(
-            str(output_path),
+            str(tmp_path),
             pagesize=letter,
             rightMargin=40,
             leftMargin=40,
@@ -443,4 +449,10 @@ class ReportingService:
         )
         elements.append(sub_table)
 
-        doc.build(elements)
+        try:
+            doc.build(elements)
+            os.replace(tmp_path, output_path)
+        except Exception:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            raise

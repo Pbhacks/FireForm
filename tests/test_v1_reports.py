@@ -452,3 +452,57 @@ class TestReportCeleryTask:
             assert updated_report.status == JobStatus.completed
             assert updated_report.json_data is not None
             assert updated_report.summary is not None
+
+
+class TestReportPdfIsolationAndAtomicity:
+
+    def test_two_reports_for_same_period_use_distinct_pdf_files(self, db, tmp_path, monkeypatch):
+        monkeypatch.setattr("app.services.reporting.REPORTS_DIR", tmp_path)
+        r1 = Report(
+            period_type=PeriodType.monthly,
+            year=2024,
+            month=7,
+            output_format=OutputFormat.pdf,
+            status=JobStatus.queued,
+        )
+        r2 = Report(
+            period_type=PeriodType.monthly,
+            year=2024,
+            month=7,
+            output_format=OutputFormat.pdf,
+            status=JobStatus.queued,
+        )
+        db.add(r1)
+        db.add(r2)
+        db.commit()
+
+        svc = ReportingService()
+        svc.generate_report(db, r1.report_id)
+        svc.generate_report(db, r2.report_id)
+
+        db.refresh(r1)
+        db.refresh(r2)
+        assert r1.pdf_path != r2.pdf_path
+        assert r1.report_id.hex[:8] in r1.pdf_path
+        assert r2.report_id.hex[:8] in r2.pdf_path
+        assert len(list(tmp_path.glob("*.pdf"))) == 2
+
+    def test_generate_pdf_cleans_up_temp_file_on_build_failure(self, db, tmp_path, monkeypatch):
+        import pytest
+
+        monkeypatch.setattr("app.services.reporting.REPORTS_DIR", tmp_path)
+        r = Report(
+            period_type=PeriodType.monthly,
+            year=2024,
+            month=7,
+            output_format=OutputFormat.pdf,
+            status=JobStatus.queued,
+        )
+        db.add(r)
+        db.commit()
+
+        with patch("app.services.reporting.SimpleDocTemplate.build", side_effect=RuntimeError("render boom")):
+            with pytest.raises(RuntimeError, match="render boom"):
+                ReportingService().generate_report(db, r.report_id)
+
+        assert list(tmp_path.iterdir()) == []
