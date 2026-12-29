@@ -1,6 +1,7 @@
 """Runtime credentials for FireForm's local, single-user installation."""
 
 import copy
+import hashlib
 import logging
 import os
 import threading
@@ -202,10 +203,32 @@ def effective_registry(session: Session) -> LLMRegistry:
             _cache_checked_at = now
             return llm.get_registry()
 
+        def _timestamp_key(value) -> str:
+            return value.isoformat() if value is not None else ""
+
         fingerprint = (
-            tuple(sorted((row.provider, row.updated_at, row.key_hint, row.base_url, row.structured_output) for row in credentials)),
-            tuple(sorted((row.provider, row.model, row.created_at) for row in manual_models)),
-            runtime_config.updated_at if runtime_config else None,
+            tuple(
+                sorted(
+                    (
+                        row.provider,
+                        _timestamp_key(row.updated_at),
+                        row.key_hint or "",
+                        hashlib.sha256(row.api_key_encrypted.encode("utf-8")).hexdigest()
+                        if row.api_key_encrypted
+                        else "",
+                        row.base_url or "",
+                        row.structured_output,
+                    )
+                    for row in credentials
+                )
+            ),
+            tuple(
+                sorted(
+                    (row.provider, row.model, _timestamp_key(row.created_at))
+                    for row in manual_models
+                )
+            ),
+            _timestamp_key(runtime_config.updated_at) if runtime_config else "",
             allow_external,
         )
         if fingerprint == _cached_fingerprint and _cached_registry is not None:

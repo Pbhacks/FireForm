@@ -1472,6 +1472,13 @@ class TestLLMSecretKey:
             user_config.effective_registry(session)
             assert session.reads == 6
             assert len(builds) == 2
+
+            # Rotating the encrypted key with the same hint and timestamp must still rebuild.
+            credential.api_key_encrypted = "encrypted-rotated-key"
+            now[0] += user_config._REGISTRY_CHECK_SECONDS + 0.1
+            user_config.effective_registry(session)
+            assert session.reads == 8
+            assert len(builds) == 3
         finally:
             user_config.invalidate_registry_cache()
 
