@@ -52,7 +52,9 @@ class TemplateService:
             count = 0
             for prop in props.values():
                 if isinstance(prop, dict) and prop.get("type") == "array":
-                    count += len(prop.get("items", {}).get("properties", {}))
+                    items = prop.get("items")
+                    sub_props = items.get("properties") if isinstance(items, dict) else None
+                    count += len(sub_props) if isinstance(sub_props, dict) else 0
                 else:
                     count += 1
             return count
@@ -95,9 +97,10 @@ class TemplateService:
             schema, tables, groups = extract_pdf_template(str(target_path))
             fields_list: list[ExtractedField] = []
             for name, prop in schema.get("properties", {}).items():
-                if prop.get("type") == "array":
-                    sub_props = prop.get("items", {}).get("properties", {})
-                    for col_name, col_prop in sub_props.items():
+                if isinstance(prop, dict) and prop.get("type") == "array":
+                    items = prop.get("items")
+                    sub_props = items.get("properties") if isinstance(items, dict) else None
+                    for col_name, col_prop in (sub_props if isinstance(sub_props, dict) else {}).items():
                         fields_list.append(
                             ExtractedField(
                                 name=f"{name}.{col_name}",

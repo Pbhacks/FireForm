@@ -408,3 +408,22 @@ class TestTemplateImport:
 
         assert list(target_dir.glob("*.pdf")) == []
         assert db.exec(select(Template).where(Template.name == "Atomic Form")).all() == []
+
+
+def test_calculate_field_count_and_upload_handle_null_array_items(patched_paths):
+    from app.services.template import TemplateService
+
+    svc = TemplateService()
+    schema = {
+        "properties": {
+            "rows": {"type": "array", "items": None},
+            "entries": {"type": "array", "items": {"properties": None}},
+            "title": {"type": "string"},
+        }
+    }
+    assert svc._calculate_field_count({"schema": schema}) == 1
+
+    with patch("app.services.template.extract_pdf_template", return_value=(schema, [], {})):
+        res = svc.save_uploaded_pdf("data/inputs", "null_items.pdf", MINIMAL_PDF)
+    assert res.field_count == 1
+    assert [f.name for f in res.fields] == ["title"]
