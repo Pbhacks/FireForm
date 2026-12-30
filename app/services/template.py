@@ -81,13 +81,7 @@ class TemplateService:
         target_dir = paths._resolve_target_directory(directory)
         target_dir.mkdir(parents=True, exist_ok=True)
 
-        target_path = target_dir / filename
-        if target_path.exists():
-            timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-            target_path = target_dir / f"{target_path.stem}_{timestamp}{target_path.suffix}"
-
-        with target_path.open("wb") as output_file:
-            output_file.write(content)
+        target_path = self._write_pdf_unique(target_dir, Path(filename).stem, content)
 
         relative_path = paths.make_storable_path(target_path)
 

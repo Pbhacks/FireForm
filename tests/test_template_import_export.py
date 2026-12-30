@@ -408,3 +408,29 @@ class TestTemplateImport:
 
         assert list(target_dir.glob("*.pdf")) == []
         assert db.exec(select(Template).where(Template.name == "Atomic Form")).all() == []
+
+
+def test_save_uploaded_pdf_does_not_overwrite_same_second_duplicates(patched_paths):
+    from datetime import datetime, timezone
+
+    from app.services.template import TemplateService
+
+    svc = TemplateService()
+    fixed_now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=timezone.utc)
+    payloads = [b"%PDF-1.4 first\n%%EOF\n", b"%PDF-1.4 second\n%%EOF\n", b"%PDF-1.4 third\n%%EOF\n"]
+
+    saved_paths = []
+    with (
+        patch("app.services.template.extract_pdf_template", return_value=({"properties": {}}, [], {})),
+        patch("app.services.template.datetime") as mock_dt,
+    ):
+        mock_dt.now.return_value = fixed_now
+        for data in payloads:
+            res = svc.save_uploaded_pdf("data/inputs", "same.pdf", data)
+            saved_paths.append(patched_paths / res.pdf_path)
+
+    assert len({p.name for p in saved_paths}) == 3
+    assert saved_paths[0].name == "same.pdf"
+    assert saved_paths[1].name == "same_20261230_120000.pdf"
+    assert saved_paths[2].name == "same_20261230_120000_1.pdf"
+    assert [p.read_bytes() for p in saved_paths] == payloads
