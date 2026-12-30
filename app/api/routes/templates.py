@@ -140,7 +140,14 @@ async def import_templates(
             error_code="FILE_TOO_LARGE",
             detail={"max_size_bytes": MAX_ARCHIVE_BYTES, "received_size_bytes": file.size},
         )
-    content = await file.read()
+    content = await file.read(MAX_ARCHIVE_BYTES + 1)
+    if len(content) > MAX_ARCHIVE_BYTES:
+        raise AppError(
+            f"Template bundle exceeds maximum size of {MAX_ARCHIVE_BYTES // (1024 * 1024)}MB.",
+            status_code=413,
+            error_code="FILE_TOO_LARGE",
+            detail={"max_size_bytes": MAX_ARCHIVE_BYTES, "received_size_bytes": len(content)},
+        )
     return TemplateService().import_templates_bundle(
         db,
         content,

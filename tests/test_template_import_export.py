@@ -443,3 +443,23 @@ def test_import_rejects_boolean_bundle_version(client, patched_paths):
         files={"file": ("bool_version.zip", archive, "application/zip")},
     )
     assert res.status_code == 422
+
+
+def test_import_templates_reads_bounded_bytes_when_size_unknown(db, patched_paths):
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.api.routes.templates import import_templates
+    from app.core.errors.base import AppError
+    from app.services.template_bundle import MAX_ARCHIVE_BYTES
+
+    fake_upload = MagicMock()
+    fake_upload.size = None
+    fake_upload.read = AsyncMock(return_value=b"x" * (MAX_ARCHIVE_BYTES + 1))
+
+    with pytest.raises(AppError) as exc_info:
+        asyncio.run(import_templates(request=MagicMock(), file=fake_upload, db=db))
+
+    assert exc_info.value.status_code == 413
+    assert exc_info.value.error_code == "FILE_TOO_LARGE"
+    fake_upload.read.assert_awaited_once_with(MAX_ARCHIVE_BYTES + 1)
