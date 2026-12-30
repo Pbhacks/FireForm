@@ -270,7 +270,11 @@ class FormService:
             input_text=transcript,
             output_pdf_path=relative_out,
         )
-        created = create_form(session, submission)
+        try:
+            created = create_form(session, submission)
+        except Exception:
+            out_target.unlink(missing_ok=True)
+            raise
         if signing_warning is not None:
             object.__setattr__(created, "_signing_warning", signing_warning)
         return created

@@ -268,3 +268,34 @@ def test_sign_pdf_if_configured_ignores_corrupt_metadata(tmp_path, monkeypatch):
 
     assert pdf_signer.get_certificate_status()["configured"] is False
     assert pdf_signer.sign_pdf_if_configured(pdf_copy) is False
+
+
+def test_fill_and_persist_cleans_up_output_pdf_on_db_error(tmp_path):
+    pdf_copy = tmp_path / "template.pdf"
+    shutil.copy(SAMPLE_PDF, pdf_copy)
+    template = Template(id=1, name="Manual", pdf_path=str(pdf_copy), fields={})
+
+    def fake_fill(pdf_path, narrative, out_path, **kwargs):
+        shutil.copy(pdf_path, out_path)
+        return {"values": {}}
+
+    session = MagicMock()
+    svc = FormService()
+
+    with (
+        patch("app.services.form.paths._resolve_project_file", return_value=pdf_copy),
+        patch("app.services.form.paths.make_storable_path", side_effect=lambda p: str(p)),
+        patch("app.services.form.filler.fill", side_effect=fake_fill),
+        patch("app.services.form.sign_pdf_if_configured", return_value=False),
+        patch("app.services.form.create_form", side_effect=RuntimeError("db write failed")),
+        pytest.raises(RuntimeError, match="db write failed"),
+    ):
+        svc.fill_and_persist(
+            session=session,
+            template=template,
+            transcript="Incident narrative",
+            input_id=uuid4(),
+            registry=MagicMock(),
+        )
+
+    assert list(tmp_path.glob("*_filled.pdf")) == []
