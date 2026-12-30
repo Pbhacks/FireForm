@@ -5,22 +5,9 @@ from fastapi.exceptions import RequestValidationError
 from openmeteo_requests.Client import OpenMeteoRequestsError
 
 from app.core.errors.base import AppError
-from app.services.external_apis.weather_api import WeatherAPI
+from app.services.external_apis.weather_api import ALL_HOURLY_FIELDS, WeatherAPI
 
 router = APIRouter(prefix="/weather", tags=["weather"])
-
-ALL_HOURLY_FIELDS = [
-    "temperature_2m",
-    "relative_humidity_2m",
-    "rain",
-    "apparent_temperature",
-    "precipitation_probability",
-    "precipitation",
-    "wind_direction_10m",
-    "wind_speed_10m",
-    "soil_temperature_0cm",
-    "uv_index",
-]
 
 
 @router.get("/forecast")
@@ -49,9 +36,22 @@ def get_weather_forecast(
             ]
         )
 
+    requested = [f.strip() for f in fields.split(",") if f.strip()] if fields else []
+    invalid_fields = [f for f in requested if f not in ALL_HOURLY_FIELDS]
+    if invalid_fields:
+        raise RequestValidationError(
+            errors=[
+                {
+                    "loc": ("query", "fields"),
+                    "msg": f"Unsupported hourly field(s): {', '.join(invalid_fields)}",
+                    "input": fields,
+                    "type": "value_error",
+                }
+            ]
+        )
+
     weather_api = WeatherAPI()
     try:
-        requested = [f.strip() for f in fields.split(",") if f.strip()] if fields else []
         weather_data = weather_api.get_weather(
             latitude, longitude, start_date.isoformat(), end_date.isoformat(), hourly_fields=requested
         )
