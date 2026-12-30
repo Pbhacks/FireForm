@@ -255,3 +255,33 @@ def test_fill_and_persist_keeps_unsigned_pdf_when_signing_fails(tmp_path, monkey
 
     assert Path(submission.output_pdf_path).is_file()
     assert "digital signing failed: Keychain locked" in getattr(submission, "_signing_warning", "")
+
+
+def test_select_os_certificate_preserves_existing_metadata_on_write_error(tmp_path, monkeypatch):
+    key_file = tmp_path / "llm_secret.key"
+    meta_file = tmp_path / "signing_cert.json"
+    existing = '{"mode": "os", "fingerprint": "old-fp", "subject_cn": "Old Officer"}'
+    meta_file.write_text(existing, encoding="utf-8")
+    monkeypatch.setattr(config, "LLM_SECRET_KEY_FILE", key_file)
+
+    fake_cert = {
+        "fingerprint": "new-fp",
+        "subject_cn": "New Officer",
+        "issuer_cn": "CA",
+        "valid_until": "2030-01-01T00:00:00Z",
+    }
+    with (
+        patch.object(os_cert_store, "list_os_certificates", return_value=[fake_cert]),
+        patch("app.services.pdf_signer.os.replace", side_effect=OSError("disk full")),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        pdf_signer.select_os_certificate("new-fp")
+
+    assert meta_file.read_text(encoding="utf-8") == existing
+    assert list(tmp_path.glob(".signing_cert.*.tmp")) == []
+
+    with patch.object(os_cert_store, "list_os_certificates", return_value=[fake_cert]):
+        status = pdf_signer.select_os_certificate("new-fp")
+    assert status["configured"] is True
+    assert status["fingerprint"] == "new-fp"
+    assert list(tmp_path.glob(".signing_cert.*.tmp")) == []

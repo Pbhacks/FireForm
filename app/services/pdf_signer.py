@@ -128,7 +128,16 @@ def select_os_certificate(fingerprint: str) -> dict:
         "valid_until": match.get("valid_until"),
         "filename": f"OS Keychain ({match.get('subject_cn') or fingerprint[:12]})",
     }
-    _meta_path().write_text(json.dumps(meta_payload, indent=2), encoding="utf-8")
+    meta_file = _meta_path()
+    fd, tmp_name = tempfile.mkstemp(dir=meta_file.parent, prefix=".signing_cert.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+            tmp_file.write(json.dumps(meta_payload, indent=2))
+        os.replace(tmp_path, meta_file)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return get_certificate_status()
 
 
