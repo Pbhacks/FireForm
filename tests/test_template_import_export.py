@@ -429,3 +429,17 @@ class TestTemplateImport:
         )
         assert res.status_code == 400
         assert "encrypted" in res.json()["detail"].lower()
+
+
+def test_import_rejects_boolean_bundle_version(client, patched_paths):
+    archive = _build_zip(
+        {
+            MANIFEST_NAME: _valid_manifest(version=True),
+            "pdfs/ics209_1.pdf": MINIMAL_PDF,
+        }
+    )
+    res = client.post(
+        f"{API_PREFIX}/templates/import",
+        files={"file": ("bool_version.zip", archive, "application/zip")},
+    )
+    assert res.status_code == 422
