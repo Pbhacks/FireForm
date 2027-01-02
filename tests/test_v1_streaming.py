@@ -147,3 +147,25 @@ def test_speech_after_a_pause(client, monkeypatch, stream, whisper_fails, expect
     sent = post.call_args.kwargs
     assert b"".join(chunks) in sent["files"]["file"][1]
     assert sent["data"]["vad_filter"] == "true"
+
+
+@pytest.mark.parametrize(
+    "origin,expected",
+    [
+        (None, True),
+        ("http://allowed.local", True),
+        ("http://localhost:5173", True),
+        ("https://127.0.0.1:8000", True),
+        ("http://[::1]:5173", True),
+        ("https://localhost.attacker.example", False),
+        ("https://127.0.0.1.attacker.example", False),
+        ("https://attacker.example/localhost", False),
+        ("https://attacker.example?ref=127.0.0.1", False),
+        ("javascript://localhost", False),
+    ],
+)
+def test_origin_check_validates_loopback_hostname(monkeypatch, origin, expected):
+    from app.api.routes.streaming import _is_origin_allowed
+
+    monkeypatch.setattr("app.api.routes.streaming.ALLOWED_ORIGINS", ["http://allowed.local"])
+    assert _is_origin_allowed(origin) is expected

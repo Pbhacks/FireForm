@@ -3,7 +3,7 @@ import json
 import logging
 import re
 import time
-from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlparse, parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlmodel import Session
@@ -48,10 +48,12 @@ def _is_origin_allowed(origin: str | None) -> bool:
         return True
     if origin in ALLOWED_ORIGINS:
         return True
-    # Allow localhost and 127.0.0.1 variants
-    if "localhost" in origin or "127.0.0.1" in origin:
-        return True
-    return False
+    # Allow only loopback hosts (avoid substring bypasses like localhost.evil.com)
+    try:
+        parsed = urlparse(origin)
+    except ValueError:
+        return False
+    return parsed.scheme in {"http", "https"} and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
 
 
 async def _translate_text_to_english(text: str) -> str:
