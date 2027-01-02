@@ -443,3 +443,47 @@ def test_import_rejects_boolean_bundle_version(client, patched_paths):
         files={"file": ("bool_version.zip", archive, "application/zip")},
     )
     assert res.status_code == 422
+
+
+def test_delete_template_keeps_pdfs_when_db_commit_fails(db, patched_paths):
+    from uuid import uuid4
+
+    from app.models import FormSubmission, Input
+    from app.services.template import TemplateService
+
+    tpl_pdf = _make_pdf_in_dir(patched_paths, "tpl_del.pdf", MINIMAL_PDF)
+    out_pdf = _make_pdf_in_dir(patched_paths, "out_del.pdf", ALT_PDF)
+
+    tpl = Template(
+        name="Delete Atomic",
+        description="",
+        fields={},
+        pdf_path=str(tpl_pdf.relative_to(patched_paths)),
+    )
+    inp = Input(input_id=uuid4(), input_type="text", status="ready", transcript="test")
+    db.add(tpl)
+    db.add(inp)
+    db.commit()
+    db.refresh(tpl)
+
+    sub = FormSubmission(
+        template_id=tpl.id,
+        input_id=inp.input_id,
+        input_text="test",
+        output_pdf_path=str(out_pdf.relative_to(patched_paths)),
+    )
+    db.add(sub)
+    db.commit()
+
+    with patch.object(db, "commit", side_effect=RuntimeError("db down")):
+        with pytest.raises(RuntimeError, match="db down"):
+            TemplateService().delete_template(db, tpl)
+
+    db.rollback()
+    assert tpl_pdf.exists()
+    assert out_pdf.exists()
+
+    tpl_reloaded = db.get(Template, tpl.id)
+    TemplateService().delete_template(db, tpl_reloaded)
+    assert not tpl_pdf.exists()
+    assert not out_pdf.exists()

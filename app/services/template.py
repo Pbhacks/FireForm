@@ -202,16 +202,17 @@ class TemplateService:
 
 
     def delete_template(self, session: Session, template: Template) -> None:
-        # Batched like the original route: only session.delete() per row here,
-        # single commit at the end (via the delete_template repo call) so the
-        # cascade stays atomic instead of partially committing on failure.
+        # Collect files to remove while rows are still intact, then commit the
+        # DB cascade atomically before unlinking from disk so a failed commit
+        # cannot leave rows pointing at permanently deleted PDFs.
+        files_to_delete: list[Path] = []
         submissions = get_submissions_by_template(session, template.id)
         for sub in submissions:
             if sub.output_pdf_path:
                 try:
                     resolved_out = paths._resolve_project_file(sub.output_pdf_path)
                     if resolved_out.exists() and resolved_out.is_file():
-                        resolved_out.unlink()
+                        files_to_delete.append(resolved_out)
                 except Exception:
                     pass
             session.delete(sub)
@@ -228,11 +229,17 @@ class TemplateService:
                     and resolved_pdf.is_file()
                     and not self._pdf_still_needed(session, template, resolved_pdf)
                 ):
-                    resolved_pdf.unlink()
+                    files_to_delete.append(resolved_pdf)
             except Exception:
                 pass
 
         delete_template(session, template)
+
+        for file_path in files_to_delete:
+            try:
+                file_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _pdf_still_needed(self, session: Session, template: Template, resolved_pdf: Path) -> bool:
         # The seed PDF ships with the repo, and other templates may point at the same file.
